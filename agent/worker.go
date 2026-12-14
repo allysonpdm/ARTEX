@@ -460,8 +460,14 @@ func intentAssetIDs(intent *db.Node) []int64 {
 	return p.AssetIDs
 }
 
-func renderIntentTask(intent *db.Node) string {
-	return fmt.Sprintf("\n\n[The intent you claimed (your only job this time: do just this one, produce only facts, stop when done)]:\n%s\nIntent id: %d (pass it when writing back record_fact / report_finding)", string(intent.Payload), intent.ID)
+func renderIntentTask(intent *db.Node, originalGoal string) string {
+	block := fmt.Sprintf("\n\n[The intent you claimed (your only job this time: do just this one, produce only facts, stop when done)]:\n%s\nIntent id: %d (pass it when writing back record_fact / report_finding)", string(intent.Payload), intent.ID)
+	// O planejador às vezes resume passos obrigatórios (ex.: um comando literal) e o worker perde o detalhe.
+	// O objetivo original da tarefa vai junto, para que os passos obrigatórios sejam cumpridos literalmente.
+	if strings.TrimSpace(originalGoal) != "" {
+		block += fmt.Sprintf("\n\n[Original task goal — mandatory steps in it must be carried out literally, with the exact commands it gives]:\n%s", originalGoal)
+	}
+	return block
 }
 
 // renderWorkerGraphOverview folds the global situational snapshot into the worker's
@@ -576,7 +582,13 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	}
 	// intent block → intent-anchored assets block → launch instruction, appended to
 	// the system tail in that order (same append pattern as constraintBlock).
-	dynamicTail += renderIntentTask(intent)
+	originalGoal := ""
+	if ts != nil {
+		if _, goal, err := ts.Root(); err == nil {
+			originalGoal = goal
+		}
+	}
+	dynamicTail += renderIntentTask(intent, originalGoal)
 	if as != nil {
 		if ids := intentAssetIDs(intent); len(ids) > 0 {
 			if assets, err := as.GetByIDs(ids); err == nil && len(assets) > 0 {
